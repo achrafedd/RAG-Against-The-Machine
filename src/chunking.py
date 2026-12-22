@@ -6,6 +6,7 @@ def chunk_text(
     text: str,
     size: int,
     overlap: int,
+    base_offset: int = 0,
 ) -> Iterator[dict[str, str | int]]:
     if size < 1 or size > 2000:
         raise ValueError(f"Error: Chunk size {size} is invalid")
@@ -17,8 +18,8 @@ def chunk_text(
         last = i + len(content)
         yield {
             "content": content,
-            "first_character_index": i,
-            "last_character_index": last,
+            "first_character_index": i + base_offset,
+            "last_character_index": last + base_offset,
         }
         if last >= len(text):
             break
@@ -40,25 +41,67 @@ def _byte_to_char_offset(line: str, byte_offset: int) -> int:
     return len(decoded)
 
 
-def chunk_python(text: str) -> Iterator[dict[str, str | int]]:
-    tree = ast.parse(text)
+def chunk_python(
+    text: str,
+    size: int = 2000,
+    overlap: int | None = None,
+) -> Iterator[dict[str, str | int]]:
+    if overlap is None:
+        overlap = size // 10
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        yield from chunk_text(text, size, overlap)
+        return
+
     offsets = _get_line_offsets(text)
     lines = text.split("\n")
+    prev_end = 0
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            # if node.lineno is None or node.col_offset is None:
-            #    continue
             if node.end_lineno is None or node.end_col_offset is None:
                 continue
-            start_index = offsets[node.lineno - 1] + _byte_to_char_offset(
-                lines[node.lineno - 1], node.col_offset
-            )
+            if node.decorator_list:
+                start_index = offsets[node.decorator_list[0].lineno - 1]
+            else:
+                start_index = offsets[node.lineno - 1] + _byte_to_char_offset(
+                    lines[node.lineno - 1], node.col_offset
+                )
             end_index = offsets[node.end_lineno - 1] + _byte_to_char_offset(
                 lines[node.end_lineno - 1], node.end_col_offset
             )
+            content = text[prev_end:start_index]
+            if content.strip():
+                yield from chunk_text(content, size, overlap, prev_end)
+            node_content = text[start_index:end_index]
+            yield from chunk_text(node_content, size, overlap, start_index)
+            prev_end = end_index
 
-            yield {
-                "content": text[start_index:end_index],
-                "first_character_index": start_index,
-                "last_character_index": end_index,
-            }
+    content = text[prev_end:]
+    if content.strip():
+        yield from chunk_text(content, size, overlap, prev_end)
+
+
+def _is_heading(line: str) -> bool:
+    count_space = 0
+    for c in line:
+        if c == " ":
+            count_space += 1
+        else:
+            break
+    if count_space > 3:
+        return False
+    hashes = 0
+    for c in line[count_space:]:
+        if c == "#":
+            hashes += 1
+        else:
+            break
+    if not 0 < hashes <= 6:
+        return False
+
+    next_idx = count_space + hashes
+    return len(line) == next_idx or line[next_idx] in " \t\n"
+
+
+print(_is_heading("###"))

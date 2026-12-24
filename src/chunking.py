@@ -104,4 +104,41 @@ def _is_heading(line: str) -> bool:
     return len(line) == next_idx or line[next_idx] in " \t\n"
 
 
-print(_is_heading("###"))
+def _get_fence(line: str) -> tuple[str, int, str] | None:
+    if len(line) < 3:
+        return None
+    count = 0
+    for c in line:
+        if c == " ":
+            count += 1
+        else:
+            break
+    if count > 3 or len(line) == count:
+        return None
+
+    if line[count] not in "`~":
+        return None
+
+    char = line[count]
+    count_chars = 0
+
+    for c in line[count:]:
+        if c == char:
+            count_chars += 1
+        else:
+            break
+
+    info = line[count + count_chars :].strip()
+
+    return (char, count_chars, info) if count_chars >= 3 else None
+
+
+def _is_closing_fence(
+    opening: tuple[str, int],
+    candidate: tuple[str, int, str],
+) -> bool:
+    if opening[0] != candidate[0]:
+        return False
+    if opening[1] > candidate[1]:
+        return False
+    return candidate[2] == ""

@@ -129,6 +129,8 @@ def _get_fence(line: str) -> tuple[str, int, str] | None:
             break
 
     info = line[count + count_chars :].strip()
+    if char == "`" and char in info:
+        return None
 
     return (char, count_chars, info) if count_chars >= 3 else None
 
@@ -142,3 +144,51 @@ def _is_closing_fence(
     if opening[1] > candidate[1]:
         return False
     return candidate[2] == ""
+
+
+def chunk_markdown(
+    text: str,
+    size: int = 2000,
+    overlap: int | None = None,
+) -> Iterator[dict[str, str | int]]:
+    if overlap is None:
+        overlap = size // 10
+    lines = text.splitlines(keepends=True)
+    start_index = 0
+    fence = None
+    offset = 0
+    for line in lines:
+        offset += len(line)
+        if fence is not None:
+            candidate = _get_fence(line)
+            if candidate is not None and _is_closing_fence(fence, candidate):
+                fence = None
+            continue
+
+        if _is_heading(line):
+            end_index = offset - len(line)
+            content = text[start_index:end_index]
+            if content.strip():
+                yield from chunk_text(content, size, overlap, start_index)
+            start_index = end_index
+
+        result = _get_fence(line)
+        if result is not None:
+            fence = (result[0], result[1])
+
+    content = text[start_index:offset]
+    if content.strip():
+        yield from chunk_text(content, size, overlap, start_index)
+
+
+code = """
+# Installation
+
+```python`example
+
+## Configuration
+
+Some configuration information.
+"""
+
+print(list(chunk_markdown(code)))

@@ -1,5 +1,7 @@
 import ast
 from collections.abc import Iterator
+import pathlib
+from .models import Document, Chunk
 
 
 def chunk_text(
@@ -181,14 +183,20 @@ def chunk_markdown(
         yield from chunk_text(content, size, overlap, start_index)
 
 
-code = """
-# Installation
+def chunk_document(
+    document: Document,
+    size: int = 2000,
+    overlap: int | None = None,
+) -> Iterator[Chunk]:
+    if overlap is None:
+        overlap = size // 10
 
-```python`example
+    file = pathlib.Path(document.file_path)
+    chunkers = {".py": chunk_python, ".txt": chunk_text, ".md": chunk_markdown}
+    chunker = chunkers.get(file.suffix)
 
-## Configuration
+    if chunker is None:
+        raise ValueError(f"Invalid file {file}")
 
-Some configuration information.
-"""
-
-print(list(chunk_markdown(code)))
+    for chunk in chunker(document.content, size, overlap):
+        yield Chunk(file_path=document.file_path, **chunk)
